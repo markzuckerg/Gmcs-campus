@@ -1,0 +1,19 @@
+{
+  "name": "gmcscampus-functions",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "test:rules": "mocha test/firestore_rules.test.js test/firestore_v5_rules.test.js test/firestore_v6_audit.test.js --timeout 15000",
+    "test:unit": "node --test test/ist_and_functions.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^5.1.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "mocha": "^10.7.3"
+  },
+  "main": "functions_index.js"
+}

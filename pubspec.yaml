@@ -1,0 +1,51 @@
+name: gmcs_campus
+description: GMCS CAMPUS v6.0 - complete nocturnal campus social platform adding Crush Radar, Anonymous Spot Check-Ins, 24h Pop-Up Rooms, Chai Table Live Voice Rooms, Disappearing DM Burn Timers & Screenshot Guard, Threaded Replies & Stickers, Privacy-First FCM Push, Campus Karma & Unlockable Cosmetics, Biometric & Decoy PIN Lock, Hostel-Wi-Fi Media Compression, and Remote Config Kill-Switches.
+publish_to: "none"
+version: 6.5.1+65
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  firebase_messaging: ^15.1.3
+  cloud_functions: ^5.1.3
+  firebase_storage: ^12.3.2
+  firebase_app_check: ^0.3.1+3
+  flutter_local_notifications: ^17.2.3
+  shared_preferences: ^2.3.2
+  connectivity_plus: ^6.1.0
+  image_picker: ^1.1.2
+  record: ^6.2.1
+  audioplayers: ^6.1.0
+  path_provider: ^2.1.4
+  share_plus: ^10.1.0
+  intl: ^0.20.2
+  material_ui: ^1.14.0
+  google_fonts: ^6.2.1
+  crypto: ^3.0.5
+  firebase_remote_config: ^5.1.3
+  firebase_crashlytics: ^4.1.3
+  firebase_performance: ^0.10.0+8
+  local_auth: ^2.3.0
+  flutter_image_compress: ^2.3.0
+  screen_protector: ^1.4.2
+  flutter_webrtc: ^0.12.12+hotfix.1
+  cryptography: ^2.7.0
+  flutter_secure_storage: ^9.2.2
+  app_links: ^6.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  firebase_core_platform_interface: ^6.0.3
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/

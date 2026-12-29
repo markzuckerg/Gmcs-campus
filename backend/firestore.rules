@@ -1,0 +1,777 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function mePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function meData() {
+      return get(mePath()).data;
+    }
+
+    function notBanned() {
+      return signedIn() && exists(mePath()) && meData().banned == false;
+    }
+
+    function notMuted() {
+      return notBanned()
+        && (!('mutedUntil' in meData()) || meData().mutedUntil == null || meData().mutedUntil <= request.time);
+    }
+
+    function hideActive(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/hides/$(b))
+        && get(/databases/$(database)/documents/users/$(a)/hides/$(b)).data.until > request.time;
+    }
+
+    function hideActiveAfter(a, b) {
+      return existsAfter(/databases/$(database)/documents/users/$(a)/hides/$(b))
+        && getAfter(/databases/$(database)/documents/users/$(a)/hides/$(b)).data.until > request.time;
+    }
+
+    function rateOk(field, seconds) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([field])
+        && request.resource.data[field] == request.time
+        && (!(field in resource.data) || resource.data[field] < request.time - duration.value(seconds, 's'));
+    }
+
+    function batchedRateStamped(field) {
+      return getAfter(mePath()).data[field] == request.time;
+    }
+
+    function isAfterHoursWindow() {
+      // 22:00 - 04:00 IST == 16:30 - 22:30 UTC
+      return (request.time.hours() == 16 && request.time.minutes() >= 30)
+        || (request.time.hours() >= 17 && request.time.hours() <= 21)
+        || (request.time.hours() == 22 && request.time.minutes() < 30);
+    }
+
+    function validSingleUidAppend(oldList, newList) {
+      return newList is list
+        && (
+          (!(oldList is list) && newList == [request.auth.uid])
+          || (oldList is list
+              && newList.size() == oldList.size() + 1
+              && newList.hasAll(oldList)
+              && request.auth.uid in newList
+              && !(request.auth.uid in oldList))
+        );
+    }
+
+    function validReactionDiff() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        && request.resource.data.reactions is map
+        && request.resource.data.reactions.size() <= 6
+        && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().size() == 1;
+    }
+
+    function isReservedNameKey(key) {
+      return key.replace(' ', '') in ['admin', 'owner', 'gmcs', 'anonymous', 'you', 'confession', 'moderator', 'system', 'support'];
+    }
+
+    function validTag(tag) {
+      return tag in ['all', 'crush', 'tea', 'rant', 'hot_take', 'late_night', 'meme'];
+    }
+
+    function validReactionUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        && request.resource.data.reactions is map
+        && request.resource.data.reactions.size() <= 6;
+    }
+
+    function validReplyFields(data) {
+      return (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128))
+        && (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 140))
+        && (!('replyToName' in data) || (data.replyToName is string && data.replyToName.size() <= 24));
+    }
+
+    function validMediaFields(data) {
+      return (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1024))
+        && (!('mediaType' in data) || data.mediaType in ['', 'image', 'voice'])
+        && (!('viewOnce' in data) || data.viewOnce is bool)
+        && (!('audioDurationMs' in data) || (data.audioDurationMs is int && data.audioDurationMs >= 0 && data.audioDurationMs <= 120000));
+    }
+
+    function withinEditWindow() {
+      return resource.data.senderId == request.auth.uid
+        && resource.data.createdAt > request.time - duration.value(120, 's');
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth.uid == uid || notBanned();
+
+      allow create: if request.auth.uid == uid
+        && request.resource.data.keys().hasAll(['fakeName', 'fakeNameKey', 'alertsOn', 'banned', 'latchChitchat', 'latchConfessions', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['fakeName', 'fakeNameKey', 'alertsOn', 'banned', 'shadowBanned', 'mutedUntil', 'latchChitchat', 'latchConfessions', 'createdAt', 'vibe', 'lastSeen', 'lastStreakDate', 'streakDays'])
+        && (!('streakDays' in request.resource.data) || request.resource.data.streakDays == 1)
+        && request.resource.data.banned == false
+        && (!('shadowBanned' in request.resource.data) || request.resource.data.shadowBanned == false)
+        && request.resource.data.alertsOn == true
+        && request.resource.data.latchChitchat == false
+        && request.resource.data.latchConfessions == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.fakeName is string
+        && request.resource.data.fakeName.size() >= 3
+        && request.resource.data.fakeName.size() <= 16
+        && request.resource.data.fakeNameKey is string
+        && request.resource.data.fakeNameKey == request.resource.data.fakeName.lower()
+        && !isReservedNameKey(request.resource.data.fakeNameKey)
+        && existsAfter(/databases/$(database)/documents/names/$(request.resource.data.fakeNameKey))
+        && getAfter(/databases/$(database)/documents/names/$(request.resource.data.fakeNameKey)).data.uid == request.auth.uid;
+
+      allow update: if (isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['banned', 'shadowBanned', 'mutedUntil']))
+        || (request.auth.uid == uid && notBanned() && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alertsOn'])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vibe'])
+              && request.resource.data.vibe is string
+              && request.resource.data.vibe.size() <= 32)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen'])
+              && request.resource.data.lastSeen == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastStreakDate'])
+              && request.resource.data.streakDays is int
+              && request.resource.data.streakDays >= 1
+              && request.resource.data.lastStreakDate is string
+              && request.resource.data.lastStreakDate.size() == 10)
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastOpenChitchat', 'latchChitchat'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastOpenConfessions', 'latchConfessions'])
+          || rateOk('lastChitchatAt', 1)
+          || rateOk('lastPostAt', 5)
+          || rateOk('lastReplyAt', 2)
+          || rateOk('lastDmAt', 1)
+          || rateOk('lastPollAt', 30)
+          || rateOk('lastAmaAt', 60)
+          || rateOk('lastReportAt', 10)
+          || rateOk('lastListingAt', 30)
+          || rateOk('lastNoteAt', 30)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pushPrefs'])
+              && request.resource.data.pushPrefs is map)
+        ));
+
+      allow delete: if false;
+
+      match /hides/{other} {
+        allow read: if signedIn() && request.auth.uid == uid;
+
+        allow create: if notBanned()
+          && (request.auth.uid == uid || request.auth.uid == other)
+          && uid != other
+          && request.resource.data.keys().hasOnly(['until', 'fakeName', 'blockedBy'])
+          && request.resource.data.blockedBy == request.auth.uid
+          && request.resource.data.until is timestamp
+          && request.resource.data.until > request.time
+          && request.resource.data.until <= request.time + duration.value(3650, 'd')
+          && request.resource.data.fakeName is string
+          && request.resource.data.fakeName.size() <= 16;
+
+        allow update: if notBanned()
+          && (request.auth.uid == uid || request.auth.uid == other)
+          && uid != other
+          && request.resource.data.keys().hasOnly(['until', 'fakeName', 'blockedBy'])
+          && request.resource.data.until is timestamp
+          && request.resource.data.until <= request.time + duration.value(3650, 'd')
+          && resource.data.blockedBy == request.auth.uid
+          && request.resource.data.blockedBy == resource.data.blockedBy;
+
+        allow delete: if false;
+      }
+
+      match /mine/{kind}/ids/{id} {
+        allow read, create: if request.auth.uid == uid && (kind == 'posts' || kind == 'replies');
+        allow update, delete: if false;
+      }
+    }
+
+    match /names/{key} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && key.size() >= 3
+        && key.size() <= 16
+        && !isReservedNameKey(key)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && getAfter(mePath()).data.fakeNameKey == key;
+      allow update: if false;
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
+    }
+
+    match /private/{uid} {
+      allow get: if request.auth.uid == uid || isOwner();
+      allow list: if false;
+      allow create: if request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['phone'])
+        && request.resource.data.phone == request.auth.token.phone_number;
+      allow update, delete: if false;
+    }
+
+    match /tokens/{uid}/devices/{id} {
+      allow read: if false;
+      allow write: if request.auth.uid == uid;
+    }
+
+    match /inbox/{uid}/peers/{other} {
+      allow read: if notBanned() && request.auth.uid == uid;
+
+      allow create, update: if notBanned()
+        && request.auth.uid == uid
+        && uid != other
+        && request.resource.data.keys().hasOnly(['fakeName', 'lastText', 'lastAt', 'unread', 'conversationId', 'gen', 'blocked'])
+        && (!('fakeName' in request.resource.data) || request.resource.data.fakeName is string)
+        && (!('lastText' in request.resource.data) || (request.resource.data.lastText is string && request.resource.data.lastText.size() <= 80))
+        && (!('unread' in request.resource.data) || (request.resource.data.unread is int && request.resource.data.unread == 0))
+        && (!('gen' in request.resource.data) || (request.resource.data.gen is int && request.resource.data.gen >= 0))
+        && (request.resource.data.get('blocked', false) == true
+            || (!hideActiveAfter(uid, other) && !hideActiveAfter(other, uid)));
+
+      allow delete: if false;
+    }
+
+    match /prompts/{dateKey} {
+      allow read: if notBanned();
+      allow write: if isOwner();
+    }
+
+    // Hot Seat Anonymous AMA Threads
+    match /amas/{amaId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.keys().hasOnly(['hostUid', 'hostName', 'title', 'answeredCount', 'createdAt', 'expiresAt'])
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.hostName == meData().fakeName
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 5
+        && request.resource.data.title.size() <= 140
+        && request.resource.data.answeredCount == 0
+        && request.resource.data.createdAt == request.time
+        && batchedRateStamped('lastAmaAt');
+      allow update: if notBanned()
+        && resource.data.hostUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answeredCount'])
+        && request.resource.data.answeredCount == resource.data.answeredCount + 1;
+      allow delete: if isOwner() || (signedIn() && resource.data.hostUid == request.auth.uid);
+
+      match /questions/{qId} {
+        // Publicly readable once answered, or privately readable by the AMA host.
+        allow read: if notBanned()
+          && (resource.data.answered == true
+              || get(/databases/$(database)/documents/amas/$(amaId)).data.hostUid == request.auth.uid
+              || isOwner());
+        allow create: if notMuted()
+          && request.resource.data.keys().hasOnly(['question', 'answered', 'answerText', 'createdAt'])
+          && request.resource.data.answered == false
+          && request.resource.data.answerText == ''
+          && request.resource.data.question is string
+          && request.resource.data.question.size() >= 3
+          && request.resource.data.question.size() <= 300
+          && request.resource.data.createdAt == request.time;
+        allow update: if notBanned()
+          && get(/databases/$(database)/documents/amas/$(amaId)).data.hostUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answered', 'answerText', 'answeredAt'])
+          && request.resource.data.answered == true
+          && request.resource.data.answerText is string
+          && request.resource.data.answerText.size() > 0
+          && request.resource.data.answerText.size() <= 500;
+        allow delete: if isOwner()
+          || get(/databases/$(database)/documents/amas/$(amaId)).data.hostUid == request.auth.uid;
+      }
+    }
+
+    match /polls/{pollId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.keys().hasOnly(['question', 'options', 'counts', 'totalVotes', 'createdBy', 'createdByName', 'scope', 'createdAt', 'expiresAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdByName == meData().fakeName
+        && request.resource.data.question is string
+        && request.resource.data.question.size() >= 4
+        && request.resource.data.question.size() <= 140
+        && request.resource.data.options is list
+        && request.resource.data.options.size() >= 2
+        && request.resource.data.options.size() <= 4
+        && request.resource.data.totalVotes == 0
+        && request.resource.data.createdAt == request.time
+        && batchedRateStamped('lastPollAt');
+      allow update: if isOwner(); // Vote counts incremented transactionally by onPollVoteCreated Cloud Function
+      allow delete: if isOwner();
+
+      match /votes/{uid} {
+        allow read: if notBanned();
+        allow create: if notBanned()
+          && request.auth.uid == uid
+          && exists(/databases/$(database)/documents/polls/$(pollId))
+          && request.time < get(/databases/$(database)/documents/polls/$(pollId)).data.expiresAt
+          && request.resource.data.keys().hasOnly(['optionIndex', 'votedAt'])
+          && request.resource.data.optionIndex is int
+          && request.resource.data.optionIndex >= 0
+          && request.resource.data.optionIndex <= 3;
+        allow update, delete: if false;
+      }
+    }
+
+    match /rooms/{room} {
+      allow read: if notBanned();
+      allow create: if (notMuted()
+          && (room == "chitchats" || room == "confessions" || room == "after_hours")
+          && request.resource.data.keys().hasOnly(["updatedAt", "updatedBy"])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time)
+        || isOwner();
+      allow update: if (notMuted()
+          && (room == "chitchats" || room == "confessions" || room == "after_hours")
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["updatedAt", "updatedBy"])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time)
+        || (isOwner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["pinnedText", "pinnedAt"]));
+
+      match /typing/{uid} {
+        allow read: if notBanned()
+          && (room == "chitchats" || room == "after_hours")
+          && (resource.data.get('shadow', false) != true || resource.data.senderId == request.auth.uid || isOwner());
+        allow create, update: if notMuted()
+          && (room == "chitchats" || room == "after_hours")
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["fakeName", "until"])
+          && request.resource.data.fakeName == meData().fakeName
+          && request.resource.data.until is timestamp;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      match /messages/{id} {
+        allow read: if notBanned() && (room == "chitchats" || room == "after_hours");
+        allow create: if notMuted()
+          && (room == "chitchats" || (room == "after_hours" && isAfterHoursWindow()))
+          && (!('shadow' in request.resource.data) || request.resource.data.shadow == false)
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderName == meData().fakeName
+          && request.resource.data.keys().hasOnly(["senderId", "senderName", "senderStreak", "text", "createdAt", "replyToId", "replyToText", "replyToName", "reactions", "mediaUrl", "mediaPath", "mediaType", "viewOnce", "viewedBy", "audioDurationMs", "shadow"])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 500
+          && (request.resource.data.text.size() > 0 || ('mediaUrl' in request.resource.data && request.resource.data.mediaUrl.size() > 0))
+          && validReplyFields(request.resource.data)
+          && validMediaFields(request.resource.data)
+          && batchedRateStamped('lastChitchatAt');
+
+        allow update: if notBanned() && (room == "chitchats" || room == "after_hours") && (
+          validReactionUpdate()
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewedBy']) && resource.data.senderId != request.auth.uid && validSingleUidAppend(resource.data.get('viewedBy', []), request.resource.data.viewedBy))
+          || (withinEditWindow()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 500)
+          || (withinEditWindow()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'text', 'mediaUrl'])
+              && request.resource.data.deleted == true)
+          || (notMuted()
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['threadReplyCount', 'lastThreadReplyAt'])
+              && request.resource.data.threadReplyCount == resource.data.get('threadReplyCount', 0) + 1
+              && request.resource.data.lastThreadReplyAt == request.time)
+        );
+        allow delete: if isOwner();
+      }
+
+      match /posts/{postId} {
+        allow read: if notBanned() && room == "confessions" && (resource.data.get('shadow', false) != true || isOwner() || exists(/databases/$(database)/documents/users/$(request.auth.uid)/mine/posts/ids/$(postId)));
+        allow create: if notMuted()
+          && room == "confessions"
+          && request.resource.data.keys().hasOnly(["text", "tag", "createdAt", "replyCount", "relateCount", "reactions", "shadow"])
+          && (!('shadow' in request.resource.data) || request.resource.data.shadow == false)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.replyCount == 0
+          && request.resource.data.relateCount == 0
+          && validTag(request.resource.data.tag)
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 800
+          && batchedRateStamped('lastPostAt')
+          && existsAfter(/databases/$(database)/documents/authors/$(postId));
+
+        allow update: if room == "confessions" && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["replyCount"])
+            && (
+              (notMuted()
+                && request.resource.data.replyCount == resource.data.replyCount + 1
+                && batchedRateStamped('lastReplyAt'))
+              || (isOwner() && request.resource.data.replyCount >= 0)
+            ))
+          || (notBanned()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["relateCount"])
+              && (request.resource.data.relateCount == resource.data.relateCount + 1
+                  || request.resource.data.relateCount == resource.data.relateCount - 1)
+              && request.resource.data.relateCount >= 0)
+          || (notBanned() && validReactionUpdate())
+        );
+
+        allow delete: if isOwner();
+
+        match /relates/{uid} {
+          allow read: if notBanned() && room == "confessions";
+          allow create, delete: if notBanned() && room == "confessions" && request.auth.uid == uid;
+          allow update: if false;
+        }
+
+        match /replies/{replyId} {
+          allow read: if notBanned() && room == "confessions";
+          allow create: if notMuted()
+            && room == "confessions"
+            && exists(/databases/$(database)/documents/rooms/confessions/posts/$(postId))
+            && request.resource.data.keys().hasOnly(["text", "createdAt", "reactions", "shadow"])
+            && (!('shadow' in request.resource.data) || request.resource.data.shadow == false)
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.text is string
+            && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 400
+            && batchedRateStamped('lastReplyAt')
+            && existsAfter(/databases/$(database)/documents/replyAuthors/$(replyId));
+          allow update: if notBanned() && room == "confessions" && validReactionUpdate();
+          allow delete: if isOwner();
+        }
+      }
+    }
+
+    match /authors/{id} {
+      allow get: if isOwner() || (signedIn() && resource.data.authorId == request.auth.uid);
+      allow list: if false;
+      allow create: if notMuted()
+        && request.resource.data.keys().hasOnly(['authorId', 'fakeName'])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.fakeName == meData().fakeName;
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+
+    match /replyAuthors/{id} {
+      allow get: if isOwner() || (signedIn() && resource.data.authorId == request.auth.uid);
+      allow list: if false;
+      allow create: if notMuted()
+        && request.resource.data.keys().hasOnly(['authorId', 'fakeName', 'postId'])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.fakeName == meData().fakeName;
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+
+    match /conversations/{cid} {
+      allow read: if notBanned() && request.auth.uid in resource.data.members;
+      allow create: if notMuted()
+        && request.resource.data.keys().hasOnly(['members', 'gen'])
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] != request.resource.data.members[1]
+        && !hideActive(request.resource.data.members[0], request.resource.data.members[1])
+        && !hideActive(request.resource.data.members[1], request.resource.data.members[0]);
+      allow update: if notBanned()
+        && request.auth.uid in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['burnPolicy', 'burnUpdatedAt'])
+        && request.resource.data.burnPolicy in ['off', 'fiveMinutes', 'oneHour', 'twentyFourHours']
+        && request.resource.data.burnUpdatedAt == request.time;
+      allow delete: if false;
+
+      match /typing/{uid} {
+        allow read: if notBanned()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.members;
+        allow create, update: if notMuted()
+          && request.auth.uid == uid
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.members
+          && request.resource.data.keys().hasOnly(["fakeName", "until"])
+          && request.resource.data.fakeName == meData().fakeName
+          && request.resource.data.until is timestamp;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+
+      match /messages/{id} {
+        allow read: if notBanned()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.members;
+        allow create: if notMuted()
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderName == meData().fakeName
+          && request.resource.data.recipientId != request.auth.uid
+          && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(cid)).data.members
+          && request.resource.data.recipientId in getAfter(/databases/$(database)/documents/conversations/$(cid)).data.members
+          && request.resource.data.keys().hasOnly(["senderId", "senderName", "recipientId", "text", "createdAt", "replyToId", "replyToText", "replyToName", "reactions", "mediaUrl", "mediaPath", "mediaType", "viewOnce", "viewedBy", "audioDurationMs", "encrypted", "nonce", "expiresAt", "burnPolicy"])
+          && (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt is timestamp)
+          && (!('burnPolicy' in request.resource.data) || request.resource.data.burnPolicy in ['off', 'fiveMinutes', 'oneHour', 'twentyFourHours'])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 1400
+          && (request.resource.data.text.size() > 0 || ('mediaUrl' in request.resource.data && request.resource.data.mediaUrl.size() > 0))
+          && validReplyFields(request.resource.data)
+          && validMediaFields(request.resource.data)
+          && !hideActive(request.auth.uid, request.resource.data.recipientId)
+          && !hideActive(request.resource.data.recipientId, request.auth.uid)
+          && batchedRateStamped('lastDmAt');
+
+        allow update: if notBanned()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.members
+          && (
+            validReactionUpdate()
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewedBy']) && resource.data.senderId != request.auth.uid && validSingleUidAppend(resource.data.get('viewedBy', []), request.resource.data.viewedBy))
+            || (withinEditWindow()
+                && resource.data.get('encrypted', false) != true
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+                && request.resource.data.text is string
+                && request.resource.data.text.size() > 0
+                && request.resource.data.text.size() <= 1400)
+            || (withinEditWindow()
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'text', 'mediaUrl'])
+                && request.resource.data.deleted == true)
+          );
+        allow delete: if isOwner();
+      }
+    }
+
+    match /reports/{id} {
+      allow create: if notBanned()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['kind', 'targetId', 'postId', 'preview', 'reporterId', 'createdAt'])
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.kind in ['chitchat', 'confession', 'reply', 'dm', 'poll', 'ama']
+        && request.resource.data.preview is string
+        && request.resource.data.preview.size() <= 200
+        && batchedRateStamped('lastReportAt');
+      allow read, delete: if isOwner();
+      allow update: if false;
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['action', 'targetUid', 'targetName', 'detail', 'createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /stats/{docId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    // ========================================================================
+    // GMCS CAMPUS v5.0 — Security Rules (Merged into firestore.rules)
+    // ========================================================================
+
+    // 1. Double-Opt-In Crush Radar (private per user; mutual matches read-only)
+    match /users/{uid}/crushes/{crushId} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if false; // Created strictly via registerCrushCommitment Cloud Function
+    }
+
+    match /crush_matches/{matchId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.uids;
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.uids
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revealedByUids'])
+        && validSingleUidAppend(resource.data.get('revealedByUids', []), request.resource.data.revealedByUids);
+      allow create, delete: if false;
+    }
+
+    // 2. Anonymous Spot Check-Ins (2-hour TTL, one active spot per student)
+    match /spot_checkins/{uid} {
+      allow read: if notBanned();
+      allow create, update: if notBanned()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.spotId is string
+        && request.resource.data.vibe is string
+        && request.resource.data.vibe.size() <= 40
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt < request.time + duration.value(3, 'h');
+      allow delete: if signedIn() && (request.auth.uid == uid || isOwner());
+    }
+
+    // 3. Ephemeral 24-Hour Pop-Up Rooms
+    match /popup_rooms/{roomId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.creatorUid == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 4
+        && request.resource.data.title.size() <= 60
+        && request.resource.data.archived == false;
+      allow update: if notBanned() && (
+        isOwner() ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['messageCount'])
+          && request.resource.data.messageCount == resource.data.get('messageCount', 0) + 1
+        ) ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+          && request.resource.data.memberCount == resource.data.get('memberCount', 0) + 1
+        )
+      );
+      allow delete: if isOwner();
+
+      match /messages/{msgId} {
+        allow read: if notBanned();
+        allow create: if notMuted()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 500;
+        allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
+      }
+    }
+
+    // 4. Chai Table Drop-In Voice Rooms (host/owner controls isLive; server updates counts)
+    match /voice_rooms/{roomId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.maxSpeakers <= 8;
+      allow update: if notBanned() && (
+        resource.data.hostUid == request.auth.uid ||
+        isOwner()
+      ) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isLive', 'isLocked']);
+      allow delete: if isOwner();
+
+      match /participants/{participantUid} {
+        allow read: if notBanned();
+        allow create: if notBanned()
+          && request.auth.uid == participantUid
+          && request.resource.data.keys().hasOnly(['fakeName', 'role', 'isMuted', 'handRaised', 'speakingLevel', 'joinedAt', 'ringCosmeticId'])
+          && (request.resource.data.role == 'listener'
+              || getAfter(/databases/$(database)/documents/voice_rooms/$(roomId)).data.hostUid == request.auth.uid);
+        allow update: if notBanned() && (
+          (request.auth.uid == participantUid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isMuted', 'handRaised', 'speakingLevel'])
+            && request.resource.data.role == resource.data.role)
+          || (
+            get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.hostUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['role', 'isMuted', 'handRaised', 'speakingLevel'])
+            && request.resource.data.role in ['listener', 'speaker', 'host']
+          )
+          || isOwner()
+        );
+        allow delete: if notBanned() && (
+          request.auth.uid == participantUid ||
+          get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.hostUid == request.auth.uid ||
+          isOwner()
+        );
+      }
+
+      match /signals/{signalId} {
+        allow read: if notBanned() && (
+          resource.data.toUid == request.auth.uid ||
+          resource.data.fromUid == request.auth.uid
+        );
+        allow create: if notBanned()
+          && request.resource.data.keys().hasOnly(['fromUid', 'toUid', 'type', 'payload', 'createdAt'])
+          && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.toUid is string
+          && exists(/databases/$(database)/documents/voice_rooms/$(roomId)/participants/$(request.resource.data.toUid))
+          && request.resource.data.type in ['offer', 'answer', 'ice'];
+        allow delete: if signedIn() && resource.data.toUid == request.auth.uid;
+      }
+    }
+
+    // 5. Message Threads under Anonymous Chitchats (rooms/{room}/messages/{id}/thread_replies)
+    match /rooms/{room}/messages/{msgId}/thread_replies/{replyId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 400;
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isOwner());
+    }
+
+    // 6. Screenshot Events inside Stranger DMs (conversations/{cid})
+    match /conversations/{cid}/screenshot_events/{eventId} {
+      allow read: if signedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.members;
+      allow create: if notBanned()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.auth.uid in get(/databases/$(database)/documents/conversations/$(cid)).data.members;
+      allow update, delete: if false;
+    }
+
+    // 7. Campus Karma Profiles (points server-only; student can equip unlocked cosmetics)
+    match /karma_profiles/{uid} {
+      allow read: if signedIn();
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['equippedRingId', 'equippedReactionPackId', 'equippedThemeId'])
+        && (!('equippedRingId' in request.resource.data) || request.resource.data.equippedRingId == null || request.resource.data.equippedRingId in resource.data.get('unlockedIds', []))
+        && (!('equippedReactionPackId' in request.resource.data) || request.resource.data.equippedReactionPackId == null || request.resource.data.equippedReactionPackId in resource.data.get('unlockedIds', []))
+        && (!('equippedThemeId' in request.resource.data) || request.resource.data.equippedThemeId == null || request.resource.data.equippedThemeId in resource.data.get('unlockedIds', []));
+      allow create, delete: if false;
+    }
+
+
+    // ========================================================================
+    // GMCS CAMPUS v6.0 — Security Rules (Notes Vault, Marketplace, Quiz, Capsules, E2EE)
+    // ========================================================================
+
+    match /notes_vault/{noteId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.uploaderUid == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 6
+        && request.resource.data.contentSummary is string
+        && request.resource.data.contentSummary.size() >= 25
+        && request.resource.data.upvotes == 0
+        && batchedRateStamped('lastNoteAt');
+      allow update: if isOwner(); // Upvote counts maintained via upvotes/{uid} trigger
+      allow delete: if signedIn() && (resource.data.uploaderUid == request.auth.uid || isOwner());
+
+      match /upvotes/{uid} {
+        allow read: if notBanned();
+        allow create, delete: if notBanned() && request.auth.uid == uid;
+        allow update: if false;
+      }
+    }
+
+    match /campus_listings/{listingId} {
+      allow read: if notBanned();
+      allow create: if notMuted()
+        && request.resource.data.sellerUid == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3
+        && batchedRateStamped('lastListingAt');
+      allow update, delete: if signedIn() && (resource.data.sellerUid == request.auth.uid || isOwner());
+    }
+
+    match /quiz_leaderboard/{entryId} {
+      allow read: if notBanned();
+      allow create, update: if false; // Submitted & validated via submitQuizDuelScore Cloud Function
+      allow delete: if isOwner();
+    }
+
+    match /time_capsules/{capsuleId} {
+      allow read: if notBanned()
+        && (resource.data.unlockAt <= request.time || resource.data.authorUid == request.auth.uid || isOwner());
+      allow create: if notMuted()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 8
+        && request.resource.data.message.size() <= 800
+        && request.resource.data.unlockAt is timestamp
+        && request.resource.data.unlockAt > request.time
+        && request.resource.data.unlockAt <= request.time + duration.value(730, 'd')
+        && (!('notified' in request.resource.data) || request.resource.data.notified == false);
+      allow update: if false;
+      allow delete: if signedIn() && (resource.data.authorUid == request.auth.uid || isOwner());
+    }
+
+    match /e2ee_keys/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.publicKeyBase64 is string;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+  }
+}
