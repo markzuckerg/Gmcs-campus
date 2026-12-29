@@ -1,0 +1,51 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function notBanned() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.banned == false;
+    }
+
+    function validMediaUpload() {
+      return (request.resource.contentType.matches('image/(jpeg|png|webp)')
+          && request.resource.size <= 5 * 1024 * 1024)
+        || (request.resource.contentType.matches('audio/(mp4|m4a|mpeg|aac|ogg|wav)')
+          && request.resource.size <= 2 * 1024 * 1024);
+    }
+
+    // Public room media (chitchats / after_hours / notes_vault)
+    match /media/chitchats/{uid}/{fileName} {
+      allow read: if notBanned();
+      allow write: if notBanned()
+        && request.auth.uid == uid
+        && validMediaUpload();
+      allow delete: if signedIn() && (request.auth.uid == uid || request.auth.token.get('admin', false) == true);
+    }
+
+    match /media/after_hours/{uid}/{fileName} {
+      allow read: if notBanned();
+      allow write: if notBanned()
+        && request.auth.uid == uid
+        && validMediaUpload();
+      allow delete: if signedIn() && (request.auth.uid == uid || request.auth.token.get('admin', false) == true);
+    }
+
+    // Private DM media — strictly scoped to conversation members
+    match /media/dm/{cid}/{uid}/{fileName} {
+      allow read: if notBanned()
+        && firestore.exists(/databases/(default)/documents/conversations/$(cid))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/conversations/$(cid)).data.members;
+      allow write: if notBanned()
+        && request.auth.uid == uid
+        && firestore.exists(/databases/(default)/documents/conversations/$(cid))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/conversations/$(cid)).data.members
+        && validMediaUpload();
+      allow delete: if signedIn() && (request.auth.uid == uid || request.auth.token.get('admin', false) == true);
+    }
+  }
+}
