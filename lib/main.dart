@@ -16,6 +16,7 @@ import 'screens/auth_screens.dart';
 import 'screens/chitchat_screen.dart';
 import 'screens/confession_screens.dart';
 import 'screens/home_screen.dart';
+import 'screens/startup_help_screen.dart';
 import 'screens/strangers_screens.dart';
 import 'screens/v5_hub_integration.dart';
 import 'screens/v6_hub_deck.dart';
@@ -137,9 +138,11 @@ class CampusApp extends StatelessWidget {
               ),
             ),
           ),
-          home: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => _gate(controller),
+          home: StartupHelpGate(
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => _gate(controller),
+            ),
           ),
         );
       },

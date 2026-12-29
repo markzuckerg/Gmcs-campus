@@ -28,6 +28,7 @@ import 'package:gmcs_campus/screens/popup_rooms_screen.dart';
 import 'package:gmcs_campus/screens/privacy_and_push_settings_screen.dart';
 import 'package:gmcs_campus/screens/profile_screen.dart';
 import 'package:gmcs_campus/screens/quiz_and_capsule_screens.dart';
+import 'package:gmcs_campus/screens/startup_help_screen.dart';
 import 'package:gmcs_campus/screens/strangers_screens.dart';
 import 'package:gmcs_campus/screens/v5_hub_integration.dart';
 import 'package:gmcs_campus/screens/v6_hub_deck.dart';
@@ -152,6 +153,7 @@ void main() {
     );
 
     final screens = <String, Widget>{
+      '00_startup_help': StartupHelpScreen(onNext: () {}),
       '01_boot': const BootScreen(),
       '02_terms': const TermsScreen(),
       '03_phone': const PhoneScreen(),
