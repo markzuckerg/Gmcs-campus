@@ -11,6 +11,8 @@ Future<void> _loadFont(String family, String asset) async {
 }
 
 void main() {
+  setUp(resetStartupHelpDismissal);
+
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     GoogleFonts.config.allowRuntimeFetching = false;

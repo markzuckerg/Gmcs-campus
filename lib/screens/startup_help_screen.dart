@@ -9,6 +9,15 @@ import '../widgets/campus_widgets.dart';
 /// Admin contact shown on the session startup help screen.
 const String kCampusAdminEmail = 'whhahwhw77@gmail.com';
 
+/// Session-only flag so Back navigation cannot resurrect the startup notice.
+bool _startupHelpDismissed = false;
+
+/// Resets the session help-screen flag. Used by widget tests.
+@visibleForTesting
+void resetStartupHelpDismissal() {
+  _startupHelpDismissed = false;
+}
+
 /// Shows [StartupHelpScreen] once per app session, then the normal campus flow.
 class StartupHelpGate extends StatefulWidget {
   const StartupHelpGate({super.key, required this.child});
@@ -19,13 +28,11 @@ class StartupHelpGate extends StatefulWidget {
 }
 
 class _StartupHelpGateState extends State<StartupHelpGate> {
-  bool _dismissed = false;
-
   @override
   Widget build(BuildContext context) {
-    if (_dismissed) return widget.child;
+    if (_startupHelpDismissed) return widget.child;
     return StartupHelpScreen(
-      onNext: () => setState(() => _dismissed = true),
+      onNext: () => setState(() => _startupHelpDismissed = true),
     );
   }
 }
