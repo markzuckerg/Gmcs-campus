@@ -1,0 +1,8 @@
+import 'package:material_ui/material_ui.dart';
+
+/// No-op history observer used on Android, iOS, and VM tests.
+final NavigatorObserver campusBrowserHistoryObserver = NavigatorObserver();
+
+/// Browser history sync is web-only. Native back buttons stay on Flutter's
+/// default navigator handling.
+void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {}

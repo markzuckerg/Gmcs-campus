@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/browser_history.dart';
 import 'core/emulator.dart';
 import 'core/theme.dart';
 import 'core/theme_engine.dart';
@@ -88,6 +89,7 @@ Future<void> main() async {
     // Web and other non-mobile hosts have no local notification plugin.
   }
 
+  attachCampusBrowserHistory(navigatorKey);
   runApp(CampusApp(controller: controller));
   await controller.start();
   unawaited(_listenForCampusLinks(controller));
@@ -128,6 +130,7 @@ class CampusApp extends StatelessWidget {
           title: 'GMCS CAMPUS',
           debugShowCheckedModeBanner: false,
           navigatorKey: navigatorKey,
+          navigatorObservers: <NavigatorObserver>[campusBrowserHistoryObserver],
           theme: campusTheme(),
           builder: (context, child) => AppScope(
             controller: controller,
