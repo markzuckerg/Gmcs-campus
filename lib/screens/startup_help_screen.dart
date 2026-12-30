@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/browser_history.dart';
-import '../core/startup_intro_audio.dart';
 import '../core/theme.dart';
 import '../widgets/campus_widgets.dart';
 
@@ -22,7 +21,6 @@ _StartupHelpGateState? _startupGate;
 @visibleForTesting
 void resetStartupHelpDismissal() {
   _campusStartupStep = _CampusStartupStep.help;
-  unawaited(CampusIntroAudio.instance.resetSession());
 }
 
 bool _handleStartupRootBack() {
@@ -69,74 +67,29 @@ class _StartupHelpGateState extends State<StartupHelpGate> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: CampusIntroAudio.instance,
-      builder: (context, _) {
-        final Widget body;
-        switch (_campusStartupStep) {
-          case _CampusStartupStep.help:
-            body = StartupHelpScreen(
-              onNext: () {
-                unawaited(CampusIntroAudio.instance.startFromGesture());
-                _goTo(_CampusStartupStep.college);
-              },
-            );
-          case _CampusStartupStep.college:
-            body = PopScope(
-              canPop: false,
-              onPopInvokedWithResult: (didPop, _) {
-                if (didPop) return;
-                _campusStartupStep = _CampusStartupStep.help;
-                _refresh();
-              },
-              child: CollegePickerScreen(
-                onSelectGmcs: () {
-                  setState(() => _campusStartupStep = _CampusStartupStep.app);
-                  dropCampusHistoryStep();
-                },
-              ),
-            );
-          case _CampusStartupStep.app:
-            body = widget.child;
-        }
-        if (!CampusIntroAudio.instance.showToggle) return body;
-        return Stack(
-          children: [
-            body,
-            const Positioned(
-              top: 8,
-              right: 8,
-              child: SafeArea(child: _IntroMuteButton()),
-            ),
-          ],
+    switch (_campusStartupStep) {
+      case _CampusStartupStep.help:
+        return StartupHelpScreen(
+          onNext: () => _goTo(_CampusStartupStep.college),
         );
-      },
-    );
-  }
-}
-
-class _IntroMuteButton extends StatelessWidget {
-  const _IntroMuteButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final muted = CampusIntroAudio.instance.muted;
-    return Material(
-      color: C.surface,
-      shape: CircleBorder(side: BorderSide(color: C.line)),
-      child: IconButton(
-        tooltip: muted ? 'Unmute announcement' : 'Mute announcement',
-        visualDensity: VisualDensity.compact,
-        onPressed: () {
-          unawaited(CampusIntroAudio.instance.toggleMute());
-        },
-        icon: Icon(
-          muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-          color: C.brass,
-          size: 20,
-        ),
-      ),
-    );
+      case _CampusStartupStep.college:
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _campusStartupStep = _CampusStartupStep.help;
+            _refresh();
+          },
+          child: CollegePickerScreen(
+            onSelectGmcs: () {
+              setState(() => _campusStartupStep = _CampusStartupStep.app);
+              dropCampusHistoryStep();
+            },
+          ),
+        );
+      case _CampusStartupStep.app:
+        return widget.child;
+    }
   }
 }
 
