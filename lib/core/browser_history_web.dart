@@ -22,6 +22,7 @@ int _historySerial = 0;
 int _routeExtras = 0;
 DateTime? _exitArmedAt;
 bool _gestureArmed = false;
+bool Function()? _rootBackHandler;
 
 void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {
   _navigatorKey = navigatorKey;
@@ -42,6 +43,24 @@ void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {
 /// Records a user-visible in-app step so phone Back can return to it.
 void recordCampusHistoryStep() {
   _armGestureHistory();
+}
+
+/// Pushes one history entry for a startup screen change.
+void pushCampusHistoryStep() {
+  final alreadyArmed = _gestureArmed;
+  _armGestureHistory();
+  if (alreadyArmed) _pushCampusEntry();
+}
+
+/// Drops the startup history entry after the session flow is finished.
+void dropCampusHistoryStep() {
+  _historyPushedByApp = true;
+  web.window.history.back();
+}
+
+/// Lets a root screen consume phone Back before the exit prompt.
+void setCampusRootBackHandler(bool Function()? handler) {
+  _rootBackHandler = handler;
 }
 
 void _armGestureHistory() {
@@ -80,6 +99,7 @@ Future<void> _handleBrowserBack() async {
       if (_routeExtras > 0) _routeExtras -= 1;
       return;
     }
+    if (_rootBackHandler != null && _rootBackHandler!()) return;
     await _handleRootBack();
   } finally {
     _handlingBrowserBack = false;

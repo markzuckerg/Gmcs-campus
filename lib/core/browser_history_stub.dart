@@ -9,3 +9,12 @@ void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {}
 
 /// No-op on Android, iOS, and VM tests.
 void recordCampusHistoryStep() {}
+
+/// No-op on Android, iOS, and VM tests.
+void pushCampusHistoryStep() {}
+
+/// No-op on Android, iOS, and VM tests.
+void dropCampusHistoryStep() {}
+
+/// No-op on Android, iOS, and VM tests.
+void setCampusRootBackHandler(bool Function()? handler) {}

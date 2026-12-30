@@ -10,13 +10,24 @@ import '../widgets/campus_widgets.dart';
 /// Admin contact shown on the session startup help screen.
 const String kCampusAdminEmail = 'whhahwhw77@gmail.com';
 
-/// Session-only flag so Back navigation cannot resurrect the startup notice.
-bool _startupHelpDismissed = false;
+enum _CampusStartupStep { help, college, app }
 
-/// Resets the session help-screen flag. Used by widget tests.
+/// Session-only step so Back navigation cannot resurrect a finished startup flow.
+_CampusStartupStep _campusStartupStep = _CampusStartupStep.help;
+
+_StartupHelpGateState? _startupGate;
+
+/// Resets the session startup screens. Used by widget tests.
 @visibleForTesting
 void resetStartupHelpDismissal() {
-  _startupHelpDismissed = false;
+  _campusStartupStep = _CampusStartupStep.help;
+}
+
+bool _handleStartupRootBack() {
+  if (_campusStartupStep != _CampusStartupStep.college) return false;
+  _campusStartupStep = _CampusStartupStep.help;
+  _startupGate?._refresh();
+  return true;
 }
 
 /// Shows [StartupHelpScreen] once per app session, then the normal campus flow.
@@ -30,14 +41,55 @@ class StartupHelpGate extends StatefulWidget {
 
 class _StartupHelpGateState extends State<StartupHelpGate> {
   @override
+  void initState() {
+    super.initState();
+    _startupGate = this;
+    setCampusRootBackHandler(_handleStartupRootBack);
+  }
+
+  @override
+  void dispose() {
+    if (_startupGate == this) {
+      _startupGate = null;
+      setCampusRootBackHandler(null);
+    }
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  void _goTo(_CampusStartupStep step) {
+    pushCampusHistoryStep();
+    setState(() => _campusStartupStep = step);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (_startupHelpDismissed) return widget.child;
-    return StartupHelpScreen(
-      onNext: () {
-        recordCampusHistoryStep();
-        setState(() => _startupHelpDismissed = true);
-      },
-    );
+    switch (_campusStartupStep) {
+      case _CampusStartupStep.help:
+        return StartupHelpScreen(
+          onNext: () => _goTo(_CampusStartupStep.college),
+        );
+      case _CampusStartupStep.college:
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _campusStartupStep = _CampusStartupStep.help;
+            _refresh();
+          },
+          child: CollegePickerScreen(
+            onSelectGmcs: () {
+              setState(() => _campusStartupStep = _CampusStartupStep.app);
+              dropCampusHistoryStep();
+            },
+          ),
+        );
+      case _CampusStartupStep.app:
+        return widget.child;
+    }
   }
 }
 
@@ -132,5 +184,127 @@ class _StartupHelpScreenState extends State<StartupHelpScreen> {
         ],
       ),
     );
+  }
+}
+
+class _CollegeChoice {
+  const _CollegeChoice({
+    required this.name,
+    this.detail,
+    this.enabled = false,
+  });
+
+  final String name;
+  final String? detail;
+  final bool enabled;
+}
+
+const List<_CollegeChoice> _collegeChoices = <_CollegeChoice>[
+  _CollegeChoice(
+    name: 'GMCS',
+    detail: 'Government Medical College Srinagar',
+    enabled: true,
+  ),
+  _CollegeChoice(name: 'SKIMS'),
+  _CollegeChoice(name: 'GMC Anantnag'),
+  _CollegeChoice(name: 'GMC Baramulla'),
+  _CollegeChoice(name: 'GMC Jammu'),
+  _CollegeChoice(name: 'GMC Handwara'),
+];
+
+/// Session college picker shown after the startup help screen.
+class CollegePickerScreen extends StatelessWidget {
+  const CollegePickerScreen({super.key, required this.onSelectGmcs});
+  final VoidCallback onSelectGmcs;
+
+  @override
+  Widget build(BuildContext context) {
+    return PlainPage(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('CHOOSE CAMPUS', style: label()),
+          const SizedBox(height: 12),
+          Text('Select your college', style: display(40)),
+          const SizedBox(height: 20),
+          Expanded(
+            child: ListView.separated(
+              itemCount: _collegeChoices.length,
+              separatorBuilder: (context, index) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final college = _collegeChoices[index];
+                return _CollegeCard(
+                  college: college,
+                  onTap: college.enabled ? onSelectGmcs : null,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CollegeCard extends StatelessWidget {
+  const _CollegeCard({required this.college, required this.onTap});
+  final _CollegeChoice college;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Material(
+      color: C.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(kRadius),
+        side: BorderSide(color: C.line),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(kRadius),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(college.name, style: body(16, weight: FontWeight.w600)),
+                    if (college.detail != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        college.detail!,
+                        style: body(13, color: C.muted, height: 1.35),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (!college.enabled) ...[
+                const SizedBox(width: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: C.surface2,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: C.line),
+                  ),
+                  child: Text(
+                    'Coming soon',
+                    style: body(11.5, color: C.muted, weight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (college.enabled) return card;
+    return Opacity(opacity: 0.45, child: card);
   }
 }

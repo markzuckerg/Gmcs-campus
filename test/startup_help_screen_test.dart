@@ -102,7 +102,47 @@ void main() {
     await tester.pump();
 
     expect(find.text('Contact the admin'), findsNothing);
+    expect(find.text('Select your college'), findsOneWidget);
+    expect(find.text('Campus home'), findsNothing);
+
+    await tester.tap(find.text('SKIMS'));
+    await tester.pump();
+    expect(find.text('Select your college'), findsOneWidget);
+    expect(find.text('Campus home'), findsNothing);
+
+    await tester.tap(find.text('GMCS'));
+    await tester.pump();
+    expect(find.text('Select your college'), findsNothing);
     expect(find.text('Campus home'), findsOneWidget);
+    await disposeHelp(tester);
+  });
+
+  testWidgets('college picker lists campuses and only GMCS continues',
+      (tester) async {
+    var selected = false;
+    await pumpHelp(
+      tester,
+      home: CollegePickerScreen(onSelectGmcs: () => selected = true),
+    );
+
+    expect(find.text('CHOOSE CAMPUS'), findsOneWidget);
+    expect(find.text('Select your college'), findsOneWidget);
+    expect(find.text('GMCS'), findsOneWidget);
+    expect(find.text('Government Medical College Srinagar'), findsOneWidget);
+    expect(find.text('SKIMS'), findsOneWidget);
+    expect(find.text('GMC Anantnag'), findsOneWidget);
+    expect(find.text('GMC Baramulla'), findsOneWidget);
+    expect(find.text('GMC Jammu'), findsOneWidget);
+    expect(find.text('GMC Handwara'), findsOneWidget);
+    expect(find.text('Coming soon'), findsNWidgets(5));
+
+    await tester.tap(find.text('GMC Jammu'));
+    await tester.pump();
+    expect(selected, isFalse);
+
+    await tester.tap(find.text('GMCS'));
+    await tester.pump();
+    expect(selected, isTrue);
     await disposeHelp(tester);
   });
 }
