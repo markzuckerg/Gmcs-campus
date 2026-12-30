@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   test('stub attach is a no-op on VM and native platforms', () {
     attachCampusBrowserHistory(GlobalKey<NavigatorState>());
+    recordCampusHistoryStep();
     expect(campusBrowserHistoryObserver, isA<NavigatorObserver>());
   });
 

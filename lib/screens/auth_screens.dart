@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/browser_history.dart';
 import '../core/exceptions.dart';
 import '../core/theme.dart';
 import '../core/utils.dart';
@@ -77,7 +78,13 @@ class TermsScreen extends StatelessWidget {
             style: body(15, color: C.muted, height: 1.5),
           ),
           const Spacer(),
-          FilledButton(onPressed: c.acceptTerms, child: const Text('I agree')),
+          FilledButton(
+            onPressed: () {
+              recordCampusHistoryStep();
+              unawaited(c.acceptTerms());
+            },
+            child: const Text('I agree'),
+          ),
         ],
       ),
     );

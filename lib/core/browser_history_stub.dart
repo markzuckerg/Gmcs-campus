@@ -6,3 +6,6 @@ final NavigatorObserver campusBrowserHistoryObserver = NavigatorObserver();
 /// Browser history sync is web-only. Native back buttons stay on Flutter's
 /// default navigator handling.
 void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {}
+
+/// No-op on Android, iOS, and VM tests.
+void recordCampusHistoryStep() {}

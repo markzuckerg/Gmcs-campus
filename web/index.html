@@ -46,6 +46,22 @@
 </head>
 <body>
   <div id="recaptcha-container"></div>
+  <script>
+    // Android Chrome may ignore history entries created without a user gesture.
+    // The first tap arms one extra entry so the phone Back button stays in-app.
+    (function () {
+      var armed = false;
+      function arm() {
+        if (armed) return;
+        armed = true;
+        try {
+          history.pushState({ flutter: true, campusNav: 0 }, '', location.href);
+        } catch (e) {}
+      }
+      window.addEventListener('pointerdown', arm, { capture: true, once: true });
+      window.addEventListener('keydown', arm, { capture: true, once: true });
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

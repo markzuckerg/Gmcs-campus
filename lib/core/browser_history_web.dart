@@ -4,62 +4,142 @@ import 'dart:js_interop';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
-import 'browser_history_state.dart';
+import '../widgets/campus_widgets.dart';
 
-const String _fallbackMarker = 'gmcs-campus-nav';
+const String _campusMarker = 'gmcs-campus-nav';
 
-final NavigatorObserver campusBrowserHistoryObserver = NavigatorObserver();
+final NavigatorObserver campusBrowserHistoryObserver =
+    _CampusBrowserHistoryObserver();
+
+final _CampusBackBindingObserver _bindingObserver =
+    _CampusBackBindingObserver();
 
 GlobalKey<NavigatorState>? _navigatorKey;
 bool _attached = false;
-bool _fallbackActive = false;
-bool _handlingFallbackPop = false;
+bool _handlingBrowserBack = false;
+bool _historyPushedByApp = false;
+int _historySerial = 0;
+int _routeExtras = 0;
+DateTime? _exitArmedAt;
+bool _gestureArmed = false;
 
 void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {
   _navigatorKey = navigatorKey;
   if (_attached) return;
   _attached = true;
-  unawaited(_installFallbackIfNeeded());
-}
-
-Future<void> _installFallbackIfNeeded() async {
-  // Flutter Web already maps Back to popRoute for MaterialApp. Wait until the
-  // engine has written its history markers before deciding a fallback is needed.
-  for (var attempt = 0; attempt < 20; attempt++) {
-    if (_flutterManagesHistory()) return;
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-  }
-  if (_flutterManagesHistory() || _fallbackActive) return;
-  _fallbackActive = true;
-  _pushFallbackEntry();
+  WidgetsBinding.instance.addObserver(_bindingObserver);
   web.window.onPopState.listen((_) {
-    unawaited(_onFallbackPopState());
+    unawaited(_onPopState());
   });
+  // Arm a gesture-backed entry as soon as the user taps. Android Chrome can
+  // ignore history entries that were pushed without a user gesture.
+  web.window.addEventListener(
+    'pointerdown',
+    ((web.Event _) => _armGestureHistory()).toJS,
+  );
 }
 
-bool _flutterManagesHistory() {
-  return isFlutterHistoryState(web.window.history.state?.dartify());
+/// Records a user-visible in-app step so phone Back can return to it.
+void recordCampusHistoryStep() {
+  _armGestureHistory();
 }
 
-void _pushFallbackEntry() {
+void _armGestureHistory() {
+  if (_gestureArmed) return;
+  _gestureArmed = true;
+  _pushCampusEntry();
+}
+
+void _pushCampusEntry() {
+  _historySerial += 1;
   web.window.history.pushState(
-    _fallbackMarker.toJS,
+    <String, Object?>{
+      'flutter': true,
+      _campusMarker: _historySerial,
+    }.jsify(),
     '',
     web.window.location.href,
   );
 }
 
-Future<void> _onFallbackPopState() async {
-  if (_handlingFallbackPop) return;
-  if (_flutterManagesHistory()) return;
+Future<void> _onPopState() async {
+  if (_historyPushedByApp) {
+    _historyPushedByApp = false;
+    return;
+  }
+  await _handleBrowserBack();
+}
 
-  final navigator = _navigatorKey?.currentState;
-  if (navigator == null || !navigator.canPop()) return;
+Future<void> _handleBrowserBack() async {
+  if (_handlingBrowserBack) return;
+  _handlingBrowserBack = true;
+  try {
+    final navigator = _navigatorKey?.currentState;
+    if (navigator != null && navigator.canPop()) {
+      await navigator.maybePop();
+      if (_routeExtras > 0) _routeExtras -= 1;
+      return;
+    }
+    await _handleRootBack();
+  } finally {
+    _handlingBrowserBack = false;
+  }
+}
 
-  _handlingFallbackPop = true;
-  final popped = await navigator.maybePop();
-  _handlingFallbackPop = false;
-  if (popped || navigator.canPop()) {
-    _pushFallbackEntry();
+Future<void> _handleRootBack() async {
+  final now = DateTime.now();
+  final armed = _exitArmedAt;
+  if (armed != null && now.difference(armed) <= const Duration(seconds: 2)) {
+    _exitArmedAt = null;
+    web.window.history.back();
+    return;
+  }
+  _exitArmedAt = now;
+  _pushCampusEntry();
+  final context = _navigatorKey?.currentContext;
+  if (context != null && context.mounted) {
+    showSnack(context, 'Press back again to exit');
+  }
+}
+
+class _CampusBrowserHistoryObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute == null) return;
+    _routeExtras += 1;
+    _pushCampusEntry();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_handlingBrowserBack) return;
+    if (_routeExtras > 0) _routeExtras -= 1;
+    _historyPushedByApp = true;
+    web.window.history.back();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_handlingBrowserBack) return;
+    if (_routeExtras > 0) _routeExtras -= 1;
+    _historyPushedByApp = true;
+    web.window.history.back();
+  }
+}
+
+class _CampusBackBindingObserver with WidgetsBindingObserver {
+  @override
+  Future<bool> didPopRoute() async {
+    await _handleBrowserBack();
+    return true;
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
+    // Swallow Flutter engine pushRoute events caused by extra flutter-tagged
+    // history entries so Back does not push a second Home route.
+    return true;
   }
 }

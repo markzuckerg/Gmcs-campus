@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/browser_history.dart';
 import '../core/theme.dart';
 import '../widgets/campus_widgets.dart';
 
@@ -32,7 +33,10 @@ class _StartupHelpGateState extends State<StartupHelpGate> {
   Widget build(BuildContext context) {
     if (_startupHelpDismissed) return widget.child;
     return StartupHelpScreen(
-      onNext: () => setState(() => _startupHelpDismissed = true),
+      onNext: () {
+        recordCampusHistoryStep();
+        setState(() => _startupHelpDismissed = true);
+      },
     );
   }
 }

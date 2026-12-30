@@ -11,11 +11,14 @@ import 'visual_fx.dart';
 
 class SmartChatScrollController extends ChangeNotifier
     with WidgetsBindingObserver {
-  SmartChatScrollController() {
+  SmartChatScrollController({this.reverse = false}) {
     scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
     _lastBottomInset = _currentBottomInset();
   }
+
+  /// When true, the chat [ListView] is reversed and offset 0 is the newest end.
+  final bool reverse;
 
   final ScrollController scrollController = ScrollController();
 
@@ -29,8 +32,7 @@ class SmartChatScrollController extends ChangeNotifier
   bool get isAtBottom => _isAtBottom;
   int get unreadCount => _unreadCount;
   String? get highlightedMessageId => _highlightedMessageId;
-  bool get showJumpToBottom =>
-      !_isAtBottom && (_unreadCount > 0 || _farFromBottom());
+  bool get showJumpToBottom => !_isAtBottom;
 
   double _currentBottomInset() {
     final views = ui.PlatformDispatcher.instance.views;
@@ -40,16 +42,20 @@ class SmartChatScrollController extends ChangeNotifier
     return v.viewInsets.bottom / dpr;
   }
 
-  bool _farFromBottom() {
-    if (!scrollController.hasClients) return false;
-    final pos = scrollController.position;
-    return (pos.maxScrollExtent - pos.pixels) > 360.0;
+  double _distanceFromBottom(ScrollPosition pos) {
+    return reverse ? pos.pixels : (pos.maxScrollExtent - pos.pixels);
   }
+
+  double _latestOffset(ScrollPosition pos) {
+    return reverse ? 0.0 : pos.maxScrollExtent;
+  }
+
+  void syncFromScroll() => _onScroll();
 
   void _onScroll() {
     if (!scrollController.hasClients) return;
     final pos = scrollController.position;
-    final distanceFromBottom = pos.maxScrollExtent - pos.pixels;
+    final distanceFromBottom = _distanceFromBottom(pos);
     final nowAtBottom =
         distanceFromBottom <= AppConstants.bottomAnchorThresholdPx;
 
@@ -62,7 +68,7 @@ class SmartChatScrollController extends ChangeNotifier
       _unreadCount = 0;
       changed = true;
     }
-    if (changed) notifyListeners();
+    if (changed || !nowAtBottom) notifyListeners();
   }
 
   @override
@@ -77,7 +83,9 @@ class SmartChatScrollController extends ChangeNotifier
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!scrollController.hasClients) return;
         final pos = scrollController.position;
-        final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+        final target = reverse
+            ? (pos.pixels - delta).clamp(0.0, pos.maxScrollExtent)
+            : (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
         scrollController.jumpTo(target);
       });
     } else if (delta < 0 && _isAtBottom) {
@@ -106,13 +114,13 @@ class SmartChatScrollController extends ChangeNotifier
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!scrollController.hasClients) return;
-        final max = scrollController.position.maxScrollExtent;
+        final target = _latestOffset(scrollController.position);
         if (!_primed) {
-          scrollController.jumpTo(max);
+          scrollController.jumpTo(target);
           if (newCount > 0) _primed = true;
         } else {
           scrollController.animateTo(
-            max,
+            target,
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
           );
@@ -131,7 +139,7 @@ class SmartChatScrollController extends ChangeNotifier
     notifyListeners();
     if (!scrollController.hasClients) return;
     scrollController.animateTo(
-      scrollController.position.maxScrollExtent,
+      _latestOffset(scrollController.position),
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
     );
