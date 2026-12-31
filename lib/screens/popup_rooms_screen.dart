@@ -200,7 +200,8 @@ class _PopupRoomsScreenState extends State<PopupRoomsScreen> {
           const SizedBox(height: 12),
           Expanded(
             child: StreamBuilder<List<PopupRoom>>(
-              stream: _service.watchActivePopupRooms(topicFilter: _selectedTopic),
+              stream:
+                  _service.watchActivePopupRooms(topicFilter: _selectedTopic),
               builder: (context, snap) {
                 final rooms = snap.data ?? const [];
                 if (rooms.isEmpty) {
@@ -210,7 +211,10 @@ class _PopupRoomsScreenState extends State<PopupRoomsScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('No active pop-up rooms here', style: display(22)),
+                          Text(
+                            'No active pop-up rooms here',
+                            style: display(22),
+                          ),
                           const SizedBox(height: 8),
                           Text(
                             'Spin up a 24-hour room for tonight\'s viva, match, or hostel debate.',
@@ -339,7 +343,8 @@ class PopupRoomChatScreen extends StatefulWidget {
 
 class _PopupRoomChatScreenState extends State<PopupRoomChatScreen> {
   final ViralLoopsService _service = ViralLoopsService();
-  final SmartChatScrollController _scroll = SmartChatScrollController();
+  final SmartChatScrollController _scroll =
+      SmartChatScrollController(reverse: true);
   final TextEditingController _ctrl = TextEditingController();
 
   @override

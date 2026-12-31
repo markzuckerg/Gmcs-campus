@@ -64,7 +64,7 @@ class _ChitchatScreenState extends State<ChitchatScreen> {
     c = AppScope.read(context);
     repo = c.repo;
     c.section = 'chitchats';
-    _chatScroll = SmartChatScrollController();
+    _chatScroll = SmartChatScrollController(reverse: true);
     _outbox.addListener(_onOutboxChanged);
     unawaited(repo.markRoomOpened('chitchats'));
 
@@ -76,6 +76,11 @@ class _ChitchatScreenState extends State<ChitchatScreen> {
           _serverLines = cached;
           _recomputeRows();
         });
+        _chatScroll.onMessagesUpdated(
+          previousCount: 0,
+          newCount: cached.length,
+          latestIsMine: false,
+        );
       }
     });
 
@@ -311,7 +316,9 @@ class _ChitchatScreenState extends State<ChitchatScreen> {
       myKarmaPoints: 0,
     );
     if (sticker == null) return;
-    await _run(() => repo.sendChitchat(me, '${sticker.title} — ${sticker.caption}'));
+    await _run(
+      () => repo.sendChitchat(me, '${sticker.title} — ${sticker.caption}'),
+    );
   }
 
   Future<void> _sendPhoto(Profile me, {required bool viewOnce}) async {
@@ -488,7 +495,8 @@ class _ChitchatScreenState extends State<ChitchatScreen> {
               final ok = await confirmDialog(
                 context,
                 title: 'Block ${line.senderName}?',
-                text: 'You will stop seeing each other. Neither of you is told.',
+                text:
+                    'You will stop seeing each other. Neither of you is told.',
                 yes: 'Block',
                 danger: true,
               );
@@ -585,7 +593,8 @@ class _ChitchatScreenState extends State<ChitchatScreen> {
                       onPressed: () => _stepSearch(-1),
                     ),
                     IconButton(
-                      icon: Icon(Icons.keyboard_arrow_down_rounded, color: C.fg),
+                      icon:
+                          Icon(Icons.keyboard_arrow_down_rounded, color: C.fg),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _stepSearch(1),
                     ),
@@ -640,76 +649,85 @@ class _ChitchatScreenState extends State<ChitchatScreen> {
                         'Nobody has spoken yet. Your fake name sits on every line.',
                       )
                     else
-                      ListView.builder(
-                        controller: _chatScroll.scrollController,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        itemCount: _cachedRows.length + (hasMore ? 1 : 0),
-                        itemBuilder: (context, i) {
-                          if (hasMore && i == 0) {
-                            return Center(
-                              child: TextButton(
-                                onPressed: _loadOlder,
-                                child: const Text('Load older messages'),
+                      NotificationListener<ScrollNotification>(
+                        onNotification: (_) {
+                          _chatScroll.syncFromScroll();
+                          return false;
+                        },
+                        child: ListView.builder(
+                          controller: _chatScroll.scrollController,
+                          reverse: true,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          itemCount: _cachedRows.length + (hasMore ? 1 : 0),
+                          itemBuilder: (context, i) {
+                            if (hasMore && i == _cachedRows.length) {
+                              return Center(
+                                child: TextButton(
+                                  onPressed: _loadOlder,
+                                  child: const Text('Load older messages'),
+                                ),
+                              );
+                            }
+                            final row = _cachedRows[_cachedRows.length - 1 - i];
+                            if (row is DayRow) return DayChip(row.label);
+                            final b = row as BubbleRow;
+                            final line = b.line;
+                            final mine = line.senderId == myUid;
+                            return KeyedSubtree(
+                              key: _keyFor(line.id),
+                              child: SwipeToReply(
+                                onReply: () => _setReply(line),
+                                child: Bubble(
+                                  line: line,
+                                  mine: mine,
+                                  myUid: myUid,
+                                  name:
+                                      mine ? 'You' : line.displayNameWithFlair,
+                                  groupedWithPrev: b.groupedWithPrev,
+                                  groupedWithNext: b.groupedWithNext,
+                                  highlighted:
+                                      _chatScroll.highlightedMessageId ==
+                                          line.id,
+                                  onLongPress: () => _menu(line),
+                                  onRetry: () => _outbox.retry(line.id),
+                                  onMarkViewed: () => _run(
+                                    () => repo.markMediaViewed(
+                                      scope: 'chitchats',
+                                      messageId: line.id,
+                                    ),
+                                  ),
+                                  onDoubleTap: () {
+                                    showEmojiBurst(context);
+                                    unawaited(
+                                      _run(
+                                        () => repo.toggleChitchatReaction(
+                                          line.id,
+                                          '🔥',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  onTapReaction: (emoji) => _run(
+                                    () => repo.toggleChitchatReaction(
+                                      line.id,
+                                      emoji,
+                                    ),
+                                  ),
+                                  onTapQuote: line.hasReply
+                                      ? () => _chatScroll.flashMessage(
+                                            line.replyToId,
+                                            _itemKeys[line.replyToId]
+                                                ?.currentContext,
+                                          )
+                                      : null,
+                                ),
                               ),
                             );
-                          }
-                          final row = _cachedRows[hasMore ? i - 1 : i];
-                          if (row is DayRow) return DayChip(row.label);
-                          final b = row as BubbleRow;
-                          final line = b.line;
-                          final mine = line.senderId == myUid;
-                          return KeyedSubtree(
-                            key: _keyFor(line.id),
-                            child: SwipeToReply(
-                              onReply: () => _setReply(line),
-                              child: Bubble(
-                                line: line,
-                                mine: mine,
-                                myUid: myUid,
-                                name: mine ? 'You' : line.displayNameWithFlair,
-                                groupedWithPrev: b.groupedWithPrev,
-                                groupedWithNext: b.groupedWithNext,
-                                highlighted:
-                                    _chatScroll.highlightedMessageId == line.id,
-                                onLongPress: () => _menu(line),
-                                onRetry: () => _outbox.retry(line.id),
-                                onMarkViewed: () => _run(
-                                  () => repo.markMediaViewed(
-                                    scope: 'chitchats',
-                                    messageId: line.id,
-                                  ),
-                                ),
-                                onDoubleTap: () {
-                                  showEmojiBurst(context);
-                                  unawaited(
-                                    _run(
-                                      () => repo.toggleChitchatReaction(
-                                        line.id,
-                                        '🔥',
-                                      ),
-                                    ),
-                                  );
-                                },
-                                onTapReaction: (emoji) => _run(
-                                  () => repo.toggleChitchatReaction(
-                                    line.id,
-                                    emoji,
-                                  ),
-                                ),
-                                onTapQuote: line.hasReply
-                                    ? () => _chatScroll.flashMessage(
-                                          line.replyToId,
-                                          _itemKeys[line.replyToId]
-                                              ?.currentContext,
-                                        )
-                                    : null,
-                              ),
-                            ),
-                          );
-                        },
+                          },
+                        ),
                       ),
                     if (_chatScroll.showJumpToBottom)
                       Positioned(

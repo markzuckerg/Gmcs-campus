@@ -56,7 +56,7 @@ class _AfterHoursScreenState extends State<AfterHoursScreen> {
     super.initState();
     c = AppScope.read(context);
     repo = c.repo;
-    _chatScroll = SmartChatScrollController();
+    _chatScroll = SmartChatScrollController(reverse: true);
     _outbox.addListener(_rebuildRows);
 
     final featureOn =
@@ -114,8 +114,7 @@ class _AfterHoursScreenState extends State<AfterHoursScreen> {
     final myUid = repo.uid ?? '';
     final featureOn =
         RemoteConfigTelemetryService.instance.flags.afterHoursEnabled;
-    final unlocked =
-        (featureOn && AfterHoursScreen.isOpenNow()) || app.isOwner;
+    final unlocked = (featureOn && AfterHoursScreen.isOpenNow()) || app.isOwner;
 
     return CampusScaffold(
       title: '🌙 After Hours',
@@ -141,7 +140,8 @@ class _AfterHoursScreenState extends State<AfterHoursScreen> {
                     GlassSurface(
                       child: Text(
                         'Opens in ${AfterHoursScreen.timeUntilOpen()}',
-                        style: body(14, color: C.brass, weight: FontWeight.w600),
+                        style:
+                            body(14, color: C.brass, weight: FontWeight.w600),
                       ),
                     ),
                   ],
@@ -162,48 +162,58 @@ class _AfterHoursScreenState extends State<AfterHoursScreen> {
                       }
                       return Stack(
                         children: [
-                          ListView.builder(
-                            controller: _chatScroll.scrollController,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            itemCount: _cachedRows.length,
-                            itemBuilder: (context, i) {
-                              final row = _cachedRows[i];
-                              if (row is DayRow) return DayChip(row.label);
-                              final b = row as BubbleRow;
-                              final line = b.line;
-                              final mine = line.senderId == myUid;
-                              return SpringBubbleEntrance(
-                                child: Bubble(
-                                  line: line,
-                                  mine: mine,
-                                  myUid: myUid,
-                                  name: mine ? 'You' : line.displayNameWithFlair,
-                                  groupedWithPrev: b.groupedWithPrev,
-                                  groupedWithNext: b.groupedWithNext,
-                                  onRetry: () => _outbox.retry(line.id),
-                                  onDoubleTap: () {
-                                    showEmojiBurst(context);
-                                    unawaited(
-                                      repo.toggleRoomReaction(
+                          NotificationListener<ScrollNotification>(
+                            onNotification: (_) {
+                              _chatScroll.syncFromScroll();
+                              return false;
+                            },
+                            child: ListView.builder(
+                              controller: _chatScroll.scrollController,
+                              reverse: true,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              itemCount: _cachedRows.length,
+                              itemBuilder: (context, i) {
+                                final row =
+                                    _cachedRows[_cachedRows.length - 1 - i];
+                                if (row is DayRow) return DayChip(row.label);
+                                final b = row as BubbleRow;
+                                final line = b.line;
+                                final mine = line.senderId == myUid;
+                                return SpringBubbleEntrance(
+                                  child: Bubble(
+                                    line: line,
+                                    mine: mine,
+                                    myUid: myUid,
+                                    name: mine
+                                        ? 'You'
+                                        : line.displayNameWithFlair,
+                                    groupedWithPrev: b.groupedWithPrev,
+                                    groupedWithNext: b.groupedWithNext,
+                                    onRetry: () => _outbox.retry(line.id),
+                                    onDoubleTap: () {
+                                      showEmojiBurst(context);
+                                      unawaited(
+                                        repo.toggleRoomReaction(
+                                          'after_hours',
+                                          line.id,
+                                          '🔥',
+                                        ),
+                                      );
+                                    },
+                                    onTapReaction: (emoji) => guarded(
+                                      () => repo.toggleRoomReaction(
                                         'after_hours',
                                         line.id,
-                                        '🔥',
+                                        emoji,
                                       ),
-                                    );
-                                  },
-                                  onTapReaction: (emoji) => guarded(
-                                    () => repo.toggleRoomReaction(
-                                      'after_hours',
-                                      line.id,
-                                      emoji,
                                     ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
                           if (_chatScroll.showJumpToBottom)
                             Positioned(

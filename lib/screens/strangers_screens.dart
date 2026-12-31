@@ -269,8 +269,7 @@ class _StrangersScreenState extends State<StrangersScreen> {
                                 borderRadius: BorderRadius.circular(kRadius),
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(kRadius),
-                                  onTap: () =>
-                                      _openDm(chat.uid, chat.fakeName),
+                                  onTap: () => _openDm(chat.uid, chat.fakeName),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 16,
@@ -482,7 +481,9 @@ class _DmScreenState extends State<DmScreen> {
     try {
       final e2ee = E2eeX25519Service();
       final myUid = c.me?.uid ?? '';
-      final myPub = await e2ee.ensureIdentityKeyPair(publishForUid: myUid.isEmpty ? null : myUid);
+      final myPub = await e2ee.ensureIdentityKeyPair(
+        publishForUid: myUid.isEmpty ? null : myUid,
+      );
       final peerDoc = await FirebaseFirestore.instance
           .collection('e2ee_keys')
           .doc(widget.otherUid)
@@ -525,6 +526,7 @@ class _DmScreenState extends State<DmScreen> {
       );
     } catch (_) {}
   }
+
   bool _searchOpen = false;
   List<String> _searchMatches = const [];
   int _searchCursor = 0;
@@ -545,7 +547,7 @@ class _DmScreenState extends State<DmScreen> {
     c = AppScope.read(context);
     repo = c.repo;
     c.section = 'strangers';
-    _chatScroll = SmartChatScrollController();
+    _chatScroll = SmartChatScrollController(reverse: true);
     _outbox.addListener(_onOutboxChanged);
 
     LocalCache.loadChatLines('dm_${widget.otherUid}').then((cached) {
@@ -554,6 +556,11 @@ class _DmScreenState extends State<DmScreen> {
           _serverLines = cached;
           _cachedRows = buildChatRows(cached);
         });
+        _chatScroll.onMessagesUpdated(
+          previousCount: 0,
+          newCount: cached.length,
+          latestIsMine: false,
+        );
       }
     });
 
@@ -632,7 +639,10 @@ class _DmScreenState extends State<DmScreen> {
         myFakeName: c.me?.fakeName ?? 'Someone',
         onLocalScreenshot: () {
           if (mounted) {
-            showSnack(context, 'Screenshot detected. The other person is notified.');
+            showSnack(
+              context,
+              'Screenshot detected. The other person is notified.',
+            );
           }
         },
       ),
@@ -751,7 +761,8 @@ class _DmScreenState extends State<DmScreen> {
 
   Future<void> _sendPhoto(Profile me, {required bool viewOnce}) async {
     final err = await guarded(() async {
-      final cid = await repo.ensureConversation(me, widget.otherUid, widget.otherName);
+      final cid =
+          await repo.ensureConversation(me, widget.otherUid, widget.otherName);
       final media = await c.media.pickAndUploadImage(
         scope: 'dm',
         uid: me.uid,
@@ -782,7 +793,8 @@ class _DmScreenState extends State<DmScreen> {
     final me = c.me;
     if (me == null) return;
     final err = await guarded(() async {
-      final cid = await repo.ensureConversation(me, widget.otherUid, widget.otherName);
+      final cid =
+          await repo.ensureConversation(me, widget.otherUid, widget.otherName);
       final media = await c.media.stopAndUploadVoice(
         scope: 'dm',
         uid: me.uid,
@@ -954,7 +966,11 @@ class _DmScreenState extends State<DmScreen> {
             if (me == null) return;
             final cid = _cid.isNotEmpty
                 ? _cid
-                : await repo.ensureConversation(me, widget.otherUid, widget.otherName);
+                : await repo.ensureConversation(
+                    me,
+                    widget.otherUid,
+                    widget.otherName,
+                  );
             if (!mounted) return;
             final current = await _chatPower.watchDmBurnPolicy(cid).first;
             if (!mounted) return;
@@ -1053,7 +1069,8 @@ class _DmScreenState extends State<DmScreen> {
                       onPressed: () => _stepSearch(-1),
                     ),
                     IconButton(
-                      icon: Icon(Icons.keyboard_arrow_down_rounded, color: C.fg),
+                      icon:
+                          Icon(Icons.keyboard_arrow_down_rounded, color: C.fg),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => _stepSearch(1),
                     ),
@@ -1101,7 +1118,9 @@ class _DmScreenState extends State<DmScreen> {
                                       style: body(13, color: C.fg),
                                     ),
                                     onPressed: () {
-                                      unawaited(HapticFeedback.selectionClick());
+                                      unawaited(
+                                        HapticFeedback.selectionClick(),
+                                      );
                                       _composerCtl.text = prompt;
                                     },
                                   ),
@@ -1112,84 +1131,92 @@ class _DmScreenState extends State<DmScreen> {
                       }
                       return Stack(
                         children: [
-                          ListView.builder(
-                            controller: _chatScroll.scrollController,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            itemCount: _cachedRows.length + (hasMore ? 1 : 0),
-                            itemBuilder: (context, i) {
-                              if (hasMore && i == 0) {
-                                return Center(
-                                  child: TextButton(
-                                    onPressed: _loadOlder,
-                                    child: const Text('Load older messages'),
-                                  ),
-                                );
-                              }
-                              final row = _cachedRows[hasMore ? i - 1 : i];
-                              if (row is DayRow) return DayChip(row.label);
-                              final b = row as BubbleRow;
-                              final line = b.line;
-                              return KeyedSubtree(
-                                key: _keyFor(line.id),
-                                child: SwipeToReply(
-                                  onReply: () => _setReply(line),
-                                  child: Bubble(
-                                    line: line,
-                                    mine: line.senderId == myUid,
-                                    myUid: myUid,
-                                    groupedWithPrev: b.groupedWithPrev,
-                                    groupedWithNext: b.groupedWithNext,
-                                    highlighted:
-                                        _chatScroll.highlightedMessageId ==
-                                            line.id,
-                                    onLongPress: () => _menu(line),
-                                    onRetry: () => _outbox.retry(line.id),
-                                    onMarkViewed: _cid.isNotEmpty
-                                        ? () => _run(
-                                              () => repo.markMediaViewed(
-                                                scope: 'dm',
-                                                conversationId: _cid,
-                                                messageId: line.id,
-                                              ),
-                                            )
-                                        : null,
-                                    onDoubleTap: _cid.isNotEmpty
-                                        ? () {
-                                            showEmojiBurst(context);
-                                            unawaited(
-                                              _run(
+                          NotificationListener<ScrollNotification>(
+                            onNotification: (_) {
+                              _chatScroll.syncFromScroll();
+                              return false;
+                            },
+                            child: ListView.builder(
+                              controller: _chatScroll.scrollController,
+                              reverse: true,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              itemCount: _cachedRows.length + (hasMore ? 1 : 0),
+                              itemBuilder: (context, i) {
+                                if (hasMore && i == _cachedRows.length) {
+                                  return Center(
+                                    child: TextButton(
+                                      onPressed: _loadOlder,
+                                      child: const Text('Load older messages'),
+                                    ),
+                                  );
+                                }
+                                final row =
+                                    _cachedRows[_cachedRows.length - 1 - i];
+                                if (row is DayRow) return DayChip(row.label);
+                                final b = row as BubbleRow;
+                                final line = b.line;
+                                return KeyedSubtree(
+                                  key: _keyFor(line.id),
+                                  child: SwipeToReply(
+                                    onReply: () => _setReply(line),
+                                    child: Bubble(
+                                      line: line,
+                                      mine: line.senderId == myUid,
+                                      myUid: myUid,
+                                      groupedWithPrev: b.groupedWithPrev,
+                                      groupedWithNext: b.groupedWithNext,
+                                      highlighted:
+                                          _chatScroll.highlightedMessageId ==
+                                              line.id,
+                                      onLongPress: () => _menu(line),
+                                      onRetry: () => _outbox.retry(line.id),
+                                      onMarkViewed: _cid.isNotEmpty
+                                          ? () => _run(
+                                                () => repo.markMediaViewed(
+                                                  scope: 'dm',
+                                                  conversationId: _cid,
+                                                  messageId: line.id,
+                                                ),
+                                              )
+                                          : null,
+                                      onDoubleTap: _cid.isNotEmpty
+                                          ? () {
+                                              showEmojiBurst(context);
+                                              unawaited(
+                                                _run(
+                                                  () => repo.toggleDmReaction(
+                                                    _cid,
+                                                    line.id,
+                                                    '🔥',
+                                                  ),
+                                                ),
+                                              );
+                                            }
+                                          : null,
+                                      onTapReaction: _cid.isNotEmpty
+                                          ? (emoji) => _run(
                                                 () => repo.toggleDmReaction(
                                                   _cid,
                                                   line.id,
-                                                  '🔥',
+                                                  emoji,
                                                 ),
-                                              ),
-                                            );
-                                          }
-                                        : null,
-                                    onTapReaction: _cid.isNotEmpty
-                                        ? (emoji) => _run(
-                                              () => repo.toggleDmReaction(
-                                                _cid,
-                                                line.id,
-                                                emoji,
-                                              ),
-                                            )
-                                        : null,
-                                    onTapQuote: line.hasReply
-                                        ? () => _chatScroll.flashMessage(
-                                              line.replyToId,
-                                              _itemKeys[line.replyToId]
-                                                  ?.currentContext,
-                                            )
-                                        : null,
+                                              )
+                                          : null,
+                                      onTapQuote: line.hasReply
+                                          ? () => _chatScroll.flashMessage(
+                                                line.replyToId,
+                                                _itemKeys[line.replyToId]
+                                                    ?.currentContext,
+                                              )
+                                          : null,
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
                           if (_chatScroll.showJumpToBottom)
                             Positioned(
