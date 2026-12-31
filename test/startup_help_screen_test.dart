@@ -102,6 +102,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('Contact the admin'), findsNothing);
+    expect(find.textContaining('Built at 3am'), findsOneWidget);
+    expect(find.text('Select your college'), findsNothing);
+    expect(find.text('Campus home'), findsNothing);
+
+    await tester.tap(find.text('Next'));
+    await tester.pump();
+
+    expect(find.textContaining('Built at 3am'), findsNothing);
     expect(find.text('Select your college'), findsOneWidget);
     expect(find.text('Campus home'), findsNothing);
 

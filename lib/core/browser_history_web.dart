@@ -22,6 +22,7 @@ int _historySerial = 0;
 int _routeExtras = 0;
 DateTime? _exitArmedAt;
 bool _gestureArmed = false;
+int _ignoredAppPops = 0;
 bool Function()? _rootBackHandler;
 
 void attachCampusBrowserHistory(GlobalKey<NavigatorState> navigatorKey) {
@@ -52,10 +53,12 @@ void pushCampusHistoryStep() {
   if (alreadyArmed) _pushCampusEntry();
 }
 
-/// Drops the startup history entry after the session flow is finished.
-void dropCampusHistoryStep() {
+/// Drops the startup history entries after the session flow is finished.
+void dropCampusHistoryStep([int steps = 1]) {
+  if (steps <= 0) return;
+  _ignoredAppPops += steps;
   _historyPushedByApp = true;
-  web.window.history.back();
+  web.window.history.go(-steps);
 }
 
 /// Lets a root screen consume phone Back before the exit prompt.
@@ -82,6 +85,11 @@ void _pushCampusEntry() {
 }
 
 Future<void> _onPopState() async {
+  if (_ignoredAppPops > 0) {
+    _ignoredAppPops -= 1;
+    if (_ignoredAppPops == 0) _historyPushedByApp = false;
+    return;
+  }
   if (_historyPushedByApp) {
     _historyPushedByApp = false;
     return;

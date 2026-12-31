@@ -14,7 +14,7 @@ void recordCampusHistoryStep() {}
 void pushCampusHistoryStep() {}
 
 /// No-op on Android, iOS, and VM tests.
-void dropCampusHistoryStep() {}
+void dropCampusHistoryStep([int steps = 1]) {}
 
 /// No-op on Android, iOS, and VM tests.
 void setCampusRootBackHandler(bool Function()? handler) {}

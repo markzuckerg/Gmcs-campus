@@ -11,7 +11,7 @@ import '../widgets/campus_widgets.dart';
 /// Admin contact shown on the session startup help screen.
 const String kCampusAdminEmail = 'whhahwhw77@gmail.com';
 
-enum _CampusStartupStep { help, college, app }
+enum _CampusStartupStep { help, dedication, college, app }
 
 /// Session-only step so Back navigation cannot resurrect a finished startup flow.
 _CampusStartupStep _campusStartupStep = _CampusStartupStep.help;
@@ -26,10 +26,17 @@ void resetStartupHelpDismissal() {
 }
 
 bool _handleStartupRootBack() {
-  if (_campusStartupStep != _CampusStartupStep.college) return false;
-  _campusStartupStep = _CampusStartupStep.help;
-  _startupGate?._refresh();
-  return true;
+  if (_campusStartupStep == _CampusStartupStep.college) {
+    _campusStartupStep = _CampusStartupStep.dedication;
+    _startupGate?._refresh();
+    return true;
+  }
+  if (_campusStartupStep == _CampusStartupStep.dedication) {
+    _campusStartupStep = _CampusStartupStep.help;
+    _startupGate?._refresh();
+    return true;
+  }
+  return false;
 }
 
 /// Shows [StartupHelpScreen] once per app session, then the normal campus flow.
@@ -78,10 +85,10 @@ class _StartupHelpGateState extends State<StartupHelpGate> {
             body = StartupHelpScreen(
               onNext: () {
                 unawaited(CampusIntroAudio.instance.startFromGesture());
-                _goTo(_CampusStartupStep.college);
+                _goTo(_CampusStartupStep.dedication);
               },
             );
-          case _CampusStartupStep.college:
+          case _CampusStartupStep.dedication:
             body = PopScope(
               canPop: false,
               onPopInvokedWithResult: (didPop, _) {
@@ -89,10 +96,22 @@ class _StartupHelpGateState extends State<StartupHelpGate> {
                 _campusStartupStep = _CampusStartupStep.help;
                 _refresh();
               },
+              child: DedicationScreen(
+                onNext: () => _goTo(_CampusStartupStep.college),
+              ),
+            );
+          case _CampusStartupStep.college:
+            body = PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (didPop) return;
+                _campusStartupStep = _CampusStartupStep.dedication;
+                _refresh();
+              },
               child: CollegePickerScreen(
                 onSelectGmcs: () {
                   setState(() => _campusStartupStep = _CampusStartupStep.app);
-                  dropCampusHistoryStep();
+                  dropCampusHistoryStep(2);
                 },
               ),
             );
@@ -258,6 +277,86 @@ const List<_CollegeChoice> _collegeChoices = <_CollegeChoice>[
   _CollegeChoice(name: 'GMC Jammu'),
   _CollegeChoice(name: 'GMC Handwara'),
 ];
+
+/// Personal note shown after the help screen and before college selection.
+class DedicationScreen extends StatelessWidget {
+  const DedicationScreen({super.key, required this.onNext});
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final prose = body(15.5, height: 1.5);
+    final verse = body(15.5, height: 1.5).copyWith(fontStyle: FontStyle.italic);
+    return PlainPage(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Material(
+              color: C.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(kRadius),
+                side: BorderSide(color: C.line),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Built at 3am for someone who once made pain feel like home.',
+                      style: prose,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Every line of code here has a little of you in it...',
+                      style: prose,
+                    ),
+                    const SizedBox(height: 16),
+                    Text('You know me, and you don\'t.', style: prose),
+                    Text(
+                      'You\'ve seen my face, perhaps, but not the place you hold.',
+                      style: prose,
+                    ),
+                    Text(
+                      'I\'ve kept it quietly, asking nothing of you.',
+                      style: prose,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'You might think of me as devil and I just wanna say...',
+                      style: prose,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'gar kabi khalvat Mayassar ho to puch allah se,',
+                      style: verse,
+                    ),
+                    Text(
+                      'kissa e Adam ko rangein kargaya kiska lahu...',
+                      style: verse,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'u might be busy with your winter holidays and excited for the 3rd year...',
+                      style: prose,
+                    ),
+                    Text('just know.. someone cares..', style: prose),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: onNext,
+            child: const Text('Next'),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Session college picker shown after the startup help screen.
 class CollegePickerScreen extends StatelessWidget {
